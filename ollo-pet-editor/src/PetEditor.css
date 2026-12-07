@@ -198,3 +198,47 @@ body {
   color: #6b5d55;
   margin: 8px 0 0;
 }
+
+/* ---- Bluetooth bar ---- */
+.pet-ble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.pet-ble-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 100%;
+  font-size: 14px;
+}
+.pet-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #b5b5b5;
+}
+.pet-dot-on {
+  background: #4fae3a;
+}
+.pet-ble button {
+  font-family: inherit;
+  font-size: 14px;
+  padding: 6px 12px;
+  border: 1px solid #1a1a1a;
+  background: transparent;
+  cursor: pointer;
+}
+.pet-ble button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pet-ble-btns {
+  display: flex;
+  gap: 8px;
+}
+.pet-found {
+  background: #fff !important;
+}

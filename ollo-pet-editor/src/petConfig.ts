@@ -7,7 +7,8 @@ export interface AppInfo {
   isFolder?: boolean;
 }
 
-// Must match kApps in firmware menu_ui.cpp
+// Fallback list for when no pet is connected. Once connected, the pet sends its own
+// list (kApps in firmware menu_ui.cpp) and setCatalog() replaces this one.
 export const APPS: AppInfo[] = [
   { id: "games", name: "Games", isFolder: true },
   { id: "hacking", name: "Hacking tools", isFolder: true },
@@ -40,8 +41,18 @@ export const DEFAULT_CONFIG: PetConfig = {
   },
 };
 
+let catalog: AppInfo[] = APPS;
+
+export function setCatalog(apps: AppInfo[]): void {
+  catalog = apps.length > 0 ? apps : APPS;
+}
+
+export function getCatalog(): AppInfo[] {
+  return catalog;
+}
+
 export function nameOf(id: string): string {
-  return APPS.find((a) => a.id === id)?.name ?? id;
+  return catalog.find((a) => a.id === id)?.name ?? id;
 }
 
 export function placeOf(cfg: PetConfig, id: string): Place {

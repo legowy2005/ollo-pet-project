@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent as RPointerEvent, WheelEvent } from "react";
 import "./PetEditor.css";
-import { APPS, DEFAULT_CONFIG, loadConfig, moveItem, nameOf, placeApp, placeOf, saveConfig, toJson } from "./petConfig";
-import type { FolderId, PetConfig, Place } from "./petConfig";
+import { APPS, DEFAULT_CONFIG, loadConfig, moveItem, nameOf, placeApp, placeOf, saveConfig, setCatalog, toJson } from "./petConfig";
+import type { AppInfo, FolderId, PetConfig, Place } from "./petConfig";
+import { PetLink, scanForPets, stopScanning } from "./bleLink";
+import type { DeviceState, PetDevice } from "./bleLink";
 
 // ---- same numbers as the firmware (menu_ui.cpp) so the preview matches the device ----
 const W = 320;
@@ -40,6 +42,14 @@ export default function PetEditor() {
   const screenRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragInfo | null>(null);
 
+  // ---- Bluetooth ----
+  const linkRef = useRef<PetLink | null>(null);
+  const [apps, setApps] = useState<AppInfo[]>(APPS);
+  const [conn, setConn] = useState<"off" | "scanning" | "connecting" | "on">("off");
+  const [found, setFound] = useState<PetDevice[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [deviceJson, setDeviceJson] = useState<string | null>(null); // what the pet has right now
+
   useEffect(() => {
     saveConfig(cfg);
   }, [cfg]);
@@ -66,7 +76,7 @@ export default function PetEditor() {
   }
 
   function openItem(id: string) {
-    const app = APPS.find((a) => a.id === id);
+    const app = apps.find((a) => a.id === id);
     if (app?.isFolder) {
       setFolder(id as FolderId);
       setFsel(0);
@@ -174,10 +184,91 @@ export default function PetEditor() {
     setCfg((c) => placeApp(c, id, place));
   }
 
+  function adopt(state: DeviceState) {
+    setCatalog(state.apps);
+    setApps(state.apps);
+    setCfg(state.config);
+    setDeviceJson(toJson(state.config));
+    setSel(0);
+    setFsel(0);
+    setFolder(null);
+  }
+
+  async function scan() {
+    setNote("");
+    setFound([]);
+    setConn("scanning");
+    try {
+      await scanForPets((d) => setFound(d), 5000);
+      setTimeout(() => setConn((c) => (c === "scanning" ? "off" : c)), 5200);
+    } catch (e) {
+      setConn("off");
+      setNote(`Could not scan: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function connectTo(d: PetDevice) {
+    setConn("connecting");
+    await stopScanning();
+    const link = new PetLink();
+    try {
+      const state = await link.open(d.address, () => {
+        linkRef.current = null;
+        setConn("off");
+        setDeviceJson(null);
+        setNote("Disconnected from the pet.");
+      });
+      linkRef.current = link;
+      adopt(state); // the pet is the source of truth
+      setConn("on");
+      setFound([]);
+      setNote(`Connected to ${d.name}. Showing what is on the device.`);
+    } catch (e) {
+      await link.close().catch(() => undefined);
+      setConn("off");
+      setNote(`Could not connect: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function disconnectPet() {
+    await linkRef.current?.close().catch(() => undefined);
+    linkRef.current = null;
+    setConn("off");
+    setDeviceJson(null);
+  }
+
+  async function refreshFromPet() {
+    if (!linkRef.current) return;
+    setBusy(true);
+    try {
+      adopt(await linkRef.current.pull());
+      setNote("Loaded the layout from the pet.");
+    } catch (e) {
+      setNote(`Could not read the pet: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function update() {
+    const link = linkRef.current;
+    if (link && conn === "on") {
+      setBusy(true);
+      try {
+        const state = await link.push(cfg);
+        setDeviceJson(toJson(state.config)); // what the pet says it stored
+        setNote(toJson(state.config) === json ? "Sent. The pet matches the editor." : "The pet saved a different layout, check the preview.");
+        if (toJson(state.config) !== json) setCfg(state.config);
+      } catch (e) {
+        setNote(`Update failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       await navigator.clipboard.writeText(json);
-      setNote("Copied. Paste it into the Serial Monitor and press Enter. (Bluetooth sync comes next.)");
+      setNote("Not connected, so the layout was copied. Connect over Bluetooth to send it directly.");
     } catch {
       setNote("Could not copy automatically. Select the text in the box and copy it by hand.");
     }
@@ -299,8 +390,34 @@ export default function PetEditor() {
         </div>
 
         <div className="pet-panel">
+          <div className="pet-ble">
+            <div className="pet-ble-status">
+              <span className={`pet-dot pet-dot-${conn === "on" ? "on" : "off"}`} />
+              {conn === "on" && (deviceJson === json ? "Connected, in sync" : "Connected, changes not sent yet")}
+              {conn === "off" && "Not connected"}
+              {conn === "scanning" && "Looking for your pet..."}
+              {conn === "connecting" && "Connecting..."}
+            </div>
+            {conn === "on" ? (
+              <div className="pet-ble-btns">
+                <button onClick={refreshFromPet} disabled={busy}>
+                  PULL
+                </button>
+                <button onClick={disconnectPet}>DISCONNECT</button>
+              </div>
+            ) : (
+              <button onClick={scan} disabled={conn === "scanning" || conn === "connecting"}>
+                CONNECT
+              </button>
+            )}
+            {found.map((d) => (
+              <button key={d.address} className="pet-found" onClick={() => connectTo(d)}>
+                {d.name}
+              </button>
+            ))}
+          </div>
           <h2>Apps</h2>
-          {APPS.map((a) => (
+          {apps.map((a) => (
             <div className="pet-row" key={a.id}>
               <span>{a.name}</span>
               <select value={placeOf(cfg, a.id)} onChange={(e) => setPlace(a.id, e.target.value as Place)}>
@@ -314,7 +431,9 @@ export default function PetEditor() {
           <textarea className="pet-json" readOnly value={json} rows={5} />
           <div className="pet-actions">
             <button onClick={() => setCfg(DEFAULT_CONFIG)}>RESET</button>
-            <button onClick={update}>UPDATE</button>
+            <button onClick={update} disabled={busy}>
+              UPDATE
+            </button>
           </div>
           {note && <p className="pet-note">{note}</p>}
         </div>
