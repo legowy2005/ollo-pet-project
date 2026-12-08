@@ -14,7 +14,8 @@
       {
         "title": "ollo-pet-editor",
         "width": 1200,
-        "height": 780
+        "height": 780,
+        "dragDropEnabled": false
       }
     ],
     "security": {

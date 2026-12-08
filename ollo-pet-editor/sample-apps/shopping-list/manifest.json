@@ -1,0 +1,5 @@
+{
+  "name": "Shopping",
+  "type": "list",
+  "items": ["Milk", "Eggs", "Bread", "Coffee", "Rice"]
+}
